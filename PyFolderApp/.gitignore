@@ -1,0 +1,16 @@
+pyembx/*
+!pyembx/README.txt
+pythonemb/*
+!pythonemb/README.txt
+states/*
+!states/README.txt
+__pycache__/
+*.pyc
+dist/
+# launchers made by setup (<NAME>-<label>.*)
+*.app/
+*.desktop
+/*.sh
+/*.bat
+/*.pyw
+/*.lnk
