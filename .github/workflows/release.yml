@@ -1,10 +1,13 @@
-# Push a tag <Kit>-v-<main>-<n> (e.g. PyFolderApp-v-0-2) to publish a release:
-# zips the <Kit>/ folder as <Kit>-starterkit-v-<main>-<n>.zip (extracts to a folder of
-# the same name) and uses that version's section of CHANGELOG.md as the release notes.
+# On every push to main: for each kit ("## <Kit>" in CHANGELOG.md), take its newest version
+# (the first "### v-<main>-<n>" under it). If release <Kit>-v-<main>-<n> does not exist yet,
+# zip the <Kit>/ folder as <Kit>-starterkit-v-<main>-<n>.zip (extracts to a folder of the same
+# name) and publish it, with that changelog section as the notes. So releasing = adding a
+# changelog section and pushing.
 name: release
 on:
   push:
-    tags: ["*-v-*-*"]
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -12,21 +15,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build zip and publish release
+      - name: Publish new kit versions
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
           set -eu
-          KIT="${TAG%%-v-*}"; VER="v-${TAG#*-v-}"
-          test -d "$KIT" || { echo "no folder $KIT/"; exit 1; }
-          NAME="$KIT-starterkit-$VER"
-          mkdir -p build && cp -a "$KIT" "build/$NAME"
-          find "build/$NAME" -name __pycache__ -prune -exec rm -rf {} + ; rm -rf "build/$NAME/dist"
-          (cd build && zip -qrX "$NAME.zip" "$NAME")
-          awk -v kit="## $KIT" -v ver="### $VER" '
-            $0 == kit {k=1; next} /^## / {k=0}
-            k && $0 == ver {p=1; next} k && /^### / {p=0}
-            p' CHANGELOG.md > notes.md
-          test -s notes.md || echo "See CHANGELOG.md." > notes.md
-          gh release create "$TAG" "build/$NAME.zip" --title "$KIT starter kit $VER" --notes-file notes.md
+          for KIT in $(sed -n 's/^## \([A-Za-z0-9_-]*\)$/\1/p' CHANGELOG.md); do
+            VER=$(awk -v kit="## $KIT" '$0 == kit {k=1; next} /^## / {k=0}
+                  k && /^### v-[0-9]+-[0-9]+$/ {print $2; exit}' CHANGELOG.md)
+            [ -n "$VER" ] || continue
+            TAG="$KIT-$VER"
+            if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG exists"; continue; fi
+            test -d "$KIT" || { echo "no folder $KIT/"; exit 1; }
+            NAME="$KIT-starterkit-$VER"
+            rm -rf build && mkdir -p build && cp -a "$KIT" "build/$NAME"
+            find "build/$NAME" -name __pycache__ -prune -exec rm -rf {} +
+            rm -rf "build/$NAME/dist"
+            (cd build && zip -qrX "$NAME.zip" "$NAME")
+            awk -v kit="## $KIT" -v ver="### $VER" '
+              $0 == kit {k=1; next} /^## / {k=0}
+              k && $0 == ver {p=1; next} k && /^### / {p=0}
+              p' CHANGELOG.md > notes.md
+            gh release create "$TAG" "build/$NAME.zip" --target "$GITHUB_SHA" \
+              --title "$KIT starter kit $VER" --notes-file notes.md
+          done
