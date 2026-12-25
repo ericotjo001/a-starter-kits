@@ -1,0 +1,32 @@
+# Push a tag <Kit>-v-<main>-<n> (e.g. PyFolderApp-v-0-2) to publish a release:
+# zips the <Kit>/ folder as <Kit>-starterkit-v-<main>-<n>.zip (extracts to a folder of
+# the same name) and uses that version's section of CHANGELOG.md as the release notes.
+name: release
+on:
+  push:
+    tags: ["*-v-*-*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build zip and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          KIT="${TAG%%-v-*}"; VER="v-${TAG#*-v-}"
+          test -d "$KIT" || { echo "no folder $KIT/"; exit 1; }
+          NAME="$KIT-starterkit-$VER"
+          mkdir -p build && cp -a "$KIT" "build/$NAME"
+          find "build/$NAME" -name __pycache__ -prune -exec rm -rf {} + ; rm -rf "build/$NAME/dist"
+          (cd build && zip -qrX "$NAME.zip" "$NAME")
+          awk -v kit="## $KIT" -v ver="### $VER" '
+            $0 == kit {k=1; next} /^## / {k=0}
+            k && $0 == ver {p=1; next} k && /^### / {p=0}
+            p' CHANGELOG.md > notes.md
+          test -s notes.md || echo "See CHANGELOG.md." > notes.md
+          gh release create "$TAG" "build/$NAME.zip" --title "$KIT starter kit $VER" --notes-file notes.md
